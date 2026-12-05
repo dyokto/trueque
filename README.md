@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/dyokto/.github/main/assets/projects/trueque.png" width="96" alt="">
+
 # trueque
 
 An OAuth 2.0 Token Exchange server ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) in one Go binary. It takes a token from an issuer you trust, decides whether the caller may exchange it, and issues a token for the next hop with the audience narrowed and the delegation chain recorded in `act`. Apache-2.0.
