@@ -1,0 +1,5 @@
+/trueque
+/dist/
+coverage.out
+*.test
+/bin/

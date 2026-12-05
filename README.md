@@ -1,0 +1,54 @@
+# trueque
+
+An OAuth 2.0 Token Exchange server ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) in one Go binary. It takes a token from an issuer you trust, decides whether the caller may exchange it, and issues a token for the next hop with the audience narrowed and the delegation chain recorded in `act`. Apache-2.0.
+
+> **Status: pre-alpha.** Only the request parser exists. The server does not start yet. Do not deploy it.
+
+## Why
+
+Services and AI agents that call other services need a token for the next hop, not the one they were given. RFC 8693 is the standard way to get it, but there is no general-purpose open-source token exchange server in Go or Rust to run in front of an existing identity provider:
+
+- Ory Hydra ships token exchange only in its commercial editions; [ory/hydra#1218](https://github.com/ory/hydra/issues/1218) has been open since 2018.
+- Delegation in Keycloak and Zitadel is still an open request ([keycloak/keycloak#12076](https://github.com/keycloak/keycloak/issues/12076), [zitadel/zitadel#7900](https://github.com/zitadel/zitadel/issues/7900)).
+- agentgateway's open-source build is a token exchange client and expects a standards-compliant STS to exist ([docs](https://agentgateway.dev/docs/standalone/latest/documentation/configuration/security/backend-authn/token-exchange/)).
+
+## What it will do
+
+| Phase | Scope | Specs |
+| --- | --- | --- |
+| 1 | Impersonation and delegation. Subject and actor tokens as JWTs from configured issuers (OIDC ID tokens, access tokens, JWT-SVIDs, Kubernetes service account tokens). `may_act`, nested `act`, audience from `resource` / `audience`. Signed JWT out, metadata and JWKS published | RFC 8693, RFC 8707, RFC 7519, RFC 8414 |
+| 2 | JWT bearer grant, ID-JAG, identity chaining across trust domains | RFC 7523, [draft-ietf-oauth-identity-assertion-authz-grant-06](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06), [draft-ietf-oauth-identity-chaining-17](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-chaining-17) |
+| 3 | Transaction Token issuance | [draft-ietf-oauth-transaction-tokens-11](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11) |
+
+Which exchanges are allowed is decided by a local policy file, or by asking an [OpenID AuthZEN 1.0](https://openid.net/specs/authorization-api-1_0.html) PDP. Anything that cannot be parsed, verified or decided is refused.
+
+## What it does not do
+
+- It is not an identity provider. It does not log users in, store users, or run authorization code flows.
+- It does not issue opaque tokens or keep a token database. Revocation is short lifetimes.
+- It does not accept SAML tokens (`saml1`, `saml2`) or refresh tokens as subject tokens.
+
+## What exists today
+
+- `internal/exchange`: parses a token exchange request body (RFC 8693 §2.1) with fixed bounds on size, parameter count and target count, refuses repeated parameters (RFC 6749 §3.2), and checks `resource` against RFC 8707 §2. It has table tests for each refusal and a fuzz target that runs in CI.
+
+## Build and test
+
+```sh
+make build   # CGO_ENABLED=0 go build
+make test    # go test -race ./...
+make fuzz    # FuzzParse for 30s
+make lint    # gofmt, go vet, golangci-lint
+```
+
+## Deviations from the specs
+
+None yet.
+
+## Security
+
+Report vulnerabilities through GitHub private vulnerability reporting, as described in [SECURITY.md](https://github.com/dyokto/.github/blob/main/SECURITY.md).
+
+## License
+
+[Apache-2.0](LICENSE)
