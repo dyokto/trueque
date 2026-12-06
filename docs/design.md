@@ -11,8 +11,8 @@ flowchart LR
     D --> I[issue JWT<br/>aud, act, exp]
     P -. invalid_request / invalid_target .-> R[refuse]
     A -. invalid_client .-> R
-    V -. invalid_grant .-> R
-    D -. access_denied .-> R
+    V -. invalid_request .-> R
+    D -. invalid_request / invalid_target .-> R
 ```
 
 Each step either returns a value the next step needs or refuses. No step has a default allow.
@@ -21,6 +21,7 @@ Each step either returns a value the next step needs or refuses. No step has a d
 
 - **Token types are policy, not syntax.** The parser accepts any absolute URI as a token type, because RFC 8693 §3 lets other specifications define them (ID-JAG does). Whether a type is supported is decided after parsing.
 - **Bounds are refusals.** A body over 64 KiB, more than 32 parameters, a token over 16 KiB or more than 8 `resource` or `audience` values is refused, never truncated.
+- **A bad or unacceptable token is `invalid_request`.** RFC 8693 §2.2.2 requires it whether the subject or actor token fails verification or policy refuses it; `invalid_target` is for a `resource` or `audience` we will not issue for. The token exchange grant does not use `invalid_grant` or `access_denied`.
 - **Empty parameters are omitted** (RFC 6749 §3.1), so `actor_token_type=` without an `actor_token` is accepted.
 
 ## Open work
