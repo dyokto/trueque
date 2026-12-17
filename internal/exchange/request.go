@@ -144,10 +144,11 @@ func parseFormPair(pair string) (string, string, error) {
 	}
 	value, err := url.QueryUnescape(rawValue)
 	if err != nil {
-		return "", "", invalidRequest("value of %q is not form-encoded", name)
+		return "", "", invalidRequest("value of %s is not form-encoded", parameterLabel(name))
 	}
 	if len(value) > parameterBytesMax {
-		return "", "", invalidRequest("value of %q is over %d bytes", name, parameterBytesMax)
+		return "", "", invalidRequest("value of %s is over %d bytes", parameterLabel(name),
+			parameterBytesMax)
 	}
 	return name, value, nil
 }
@@ -195,7 +196,7 @@ func singleValues(values map[string][]string) (map[string]string, error) {
 			continue
 		}
 		if len(list) != 1 {
-			return nil, invalidRequest("%q is sent more than once", name)
+			return nil, invalidRequest("%s is sent more than once", parameterLabel(name))
 		}
 		single[name] = list[0]
 	}
@@ -318,6 +319,22 @@ func parseAudiences(list []string) ([]string, error) {
 		}
 	}
 	return list, nil
+}
+
+// parameterLabel names a parameter in error_description. A name is quoted
+// only when it is made of [a-z_], which covers every parameter RFC 8693
+// defines; anything else came from the caller and is not echoed, since
+// error_description is limited to a small ASCII set (RFC 6749 §5.2).
+func parameterLabel(name string) string {
+	if name == "" || len(name) > parameterNameBytes {
+		return "a parameter"
+	}
+	for _, character := range name {
+		if (character < 'a' || character > 'z') && character != '_' {
+			return "a parameter"
+		}
+	}
+	return `"` + name + `"`
 }
 
 func isControl(character rune) bool { return character < 0x20 || character == 0x7f }

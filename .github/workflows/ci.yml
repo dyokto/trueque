@@ -49,7 +49,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Fuzz the request parser
+      - name: Fuzz the request parser and the JWT verifier
         run: make fuzz FUZZTIME=60s
 
   lint:

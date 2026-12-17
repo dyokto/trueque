@@ -178,3 +178,35 @@ func BenchmarkParse(b *testing.B) {
 		}
 	}
 }
+
+// RFC 6749 §5.2 limits error_description to a small ASCII set, so a
+// parameter name from the caller is quoted only when it is [a-z_].
+func TestParseDoesNotEchoParameterNames(t *testing.T) {
+	cases := map[string][]byte{
+		"repeated odd name":            append(base(), []byte("&%3Cscript%3E=1&%3Cscript%3E=2")...),
+		"bad escape in odd name value": append(base(), []byte("&%C3%A9=%zz")...),
+		"repeated quote":               append(base(), []byte("&a%22b=1&a%22b=2")...),
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(body)
+			refusal := AsError(err)
+			if refusal == nil {
+				t.Fatalf("want a refusal, got %v", err)
+			}
+			for _, echoed := range []string{"<", "\"a", "é"} {
+				if strings.Contains(refusal.Description, echoed) {
+					t.Fatalf("description echoes the name: %q", refusal.Description)
+				}
+			}
+			if !strings.Contains(refusal.Description, "a parameter") {
+				t.Fatalf("description: %q", refusal.Description)
+			}
+		})
+	}
+	_, err := Parse(base("scope", "a", "scope", "b"))
+	refusal := AsError(err)
+	if refusal == nil || !strings.Contains(refusal.Description, `"scope"`) {
+		t.Fatalf("a known name is still quoted: %v", err)
+	}
+}
