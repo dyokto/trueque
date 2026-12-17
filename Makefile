@@ -12,6 +12,8 @@ test:
 FUZZTIME ?= 30s
 fuzz:
 	go test ./internal/exchange -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME)
+	go test ./internal/jwt -run '^$$' -fuzz '^FuzzVerify$$' -fuzztime $(FUZZTIME)
+	go test ./internal/jwt -run '^$$' -fuzz '^FuzzParseJWKS$$' -fuzztime $(FUZZTIME)
 
 lint:
 	test -z "$$(gofmt -l .)"

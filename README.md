@@ -4,7 +4,7 @@
 
 An OAuth 2.0 Token Exchange server ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) in one Go binary. It takes a token from an issuer you trust, decides whether the caller may exchange it, and issues a token for the next hop with the audience narrowed and the delegation chain recorded in `act`. Apache-2.0.
 
-> **Status: pre-alpha.** Only the request parser exists. The server does not start yet. Do not deploy it.
+> **Status: pre-alpha.** Only the request parser and token verification exist. The server does not start yet. Do not deploy it.
 
 ## Why
 
@@ -34,13 +34,14 @@ Which exchanges are allowed is decided by a local policy file, or by asking an [
 ## What exists today
 
 - `internal/exchange`: parses a token exchange request body (RFC 8693 §2.1) with fixed bounds on size, parameter count and target count, refuses repeated parameters (RFC 6749 §3.2), and checks `resource` against RFC 8707 §2. It has table tests for each refusal and a fuzz target that runs in CI.
+- `internal/jwt`: verifies a JWS-signed JWT against configured issuers (RFC 7519 §7.2, RFC 7515 §5.2). Each issuer pins `iss`, the expected `aud`, the allowed `alg` values and a JWK Set. `exp`, `sub` and `aud` are required, `nbf` is checked when present, and `none`, HMAC, `crit`, JWE and nested JWTs are refused. `exchange.VerifyTokens` runs it on `subject_token` and `actor_token` and refuses with `invalid_request` (RFC 8693 §2.2.2). Only Go's standard library is used. Fuzz targets cover the token and the JWK Set.
 
 ## Build and test
 
 ```sh
 make build   # CGO_ENABLED=0 go build
 make test    # go test -race ./...
-make fuzz    # FuzzParse for 30s
+make fuzz    # FuzzParse, FuzzVerify and FuzzParseJWKS for 30s each
 make lint    # gofmt, go vet, golangci-lint
 ```
 
