@@ -28,11 +28,13 @@ Each step either returns a value the next step needs or refuses. No step has a d
 - **JWS compact only.** JWE, nested JWTs (`cty: JWT`) and any `crit` header are refused; none of them is needed for phase 1.
 - **Duplicate JSON member names are refused** in headers, claims and JWK Sets, as RFC 7515 §5.2 and RFC 7519 §4 allow, so there is no question of which copy was checked.
 - **JWS verification uses Go's crypto packages**, not a JOSE library. RS, PS, ES (P-256, P-384, P-521) and EdDSA / Ed25519 are what issuers sign with, and each is a few lines over `crypto/rsa`, `crypto/ecdsa` and `crypto/ed25519`.
+- **`typ` is checked when it is configured.** An issuer can list the `typ` values it sends (RFC 8725 §3.11), compared as media types (RFC 7515 §4.1.9). A subject or actor token of type `access_token` must be typed `at+jwt` (RFC 9068 §4) unless its issuer is marked as sending untyped access tokens.
+- **Unusable keys are skipped, private keys refuse the set.** A malformed or out-of-range JWK is left out of the set, as RFC 7517 §5 does for unknown key types. A key given in code gets the same limits.
 - **Supported token types are `jwt`, `access_token` and `id_token`**, all verified as JWTs. ID-JAG waits for phase 2.
 
 ## Open work
 
 - `Parse` allocates 21 times per request (`go test ./internal/exchange -bench . -benchmem`, measured 2026-12-05 on the first commit). The decision path must reach 0 allocs/op or say why not before phase 1 ends.
-- `Verify` allocates 118 times per ES256 token (`go test ./internal/jwt -bench . -benchmem`, measured 2026-12-18), almost all of it decoding the header and claims into maps. A decoder that reads only the claims we check would remove most of it.
+- `Verify` allocates 120 times per ES256 token (`go test ./internal/jwt -bench . -benchmem`, measured 2026-12-18), almost all of it decoding the header and claims into maps. A decoder that reads only the claims we check would remove most of it.
 - JWK Sets are passed in already parsed. Fetching an issuer's `jwks_uri`, caching it and picking up rotated keys comes with the server.
 - The token exchange code in [dyokto/omega](https://github.com/dyokto/omega) (nested `act`, ID-JAG grant) is the starting point for phase 1 and 2; omega's version assumes SPIFFE clients in its own trust domain, which trueque does not.

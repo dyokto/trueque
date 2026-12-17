@@ -34,7 +34,7 @@ Which exchanges are allowed is decided by a local policy file, or by asking an [
 ## What exists today
 
 - `internal/exchange`: parses a token exchange request body (RFC 8693 §2.1) with fixed bounds on size, parameter count and target count, refuses repeated parameters (RFC 6749 §3.2), and checks `resource` against RFC 8707 §2. It has table tests for each refusal and a fuzz target that runs in CI.
-- `internal/jwt`: verifies a JWS-signed JWT against configured issuers (RFC 7519 §7.2, RFC 7515 §5.2). Each issuer pins `iss`, the expected `aud`, the allowed `alg` values and a JWK Set. `exp`, `sub` and `aud` are required, `nbf` is checked when present, and `none`, HMAC, `crit`, JWE and nested JWTs are refused. `exchange.VerifyTokens` runs it on `subject_token` and `actor_token` and refuses with `invalid_request` (RFC 8693 §2.2.2). Only Go's standard library is used. Fuzz targets cover the token and the JWK Set.
+- `internal/jwt`: verifies a JWS-signed JWT against configured issuers (RFC 7519 §7.2, RFC 7515 §5.2). Each issuer pins `iss`, the expected `aud`, the allowed `alg` values and a JWK Set. `exp`, `sub` and `aud` are required, `nbf` is checked when present, an issuer can pin `typ`, an `access_token` must be typed `at+jwt` (RFC 9068 §4), and `none`, HMAC, `crit`, JWE and nested JWTs are refused. `exchange.VerifyTokens` runs it on `subject_token` and `actor_token` and refuses with `invalid_request` (RFC 8693 §2.2.2). Only Go's standard library is used. Fuzz targets cover the token and the JWK Set.
 
 ## Build and test
 
@@ -47,7 +47,7 @@ make lint    # gofmt, go vet, golangci-lint
 
 ## Deviations from the specs
 
-None yet.
+- A JWK Set member that is malformed or out of range (an RSA key under 2048 bits or with an even exponent, an EC point off its curve, a key whose `alg` does not fit its type) is skipped like a key of an unknown type. RFC 7517 §5 only says to ignore unknown key types. A set with private or symmetric key material, or a member of the wrong JSON type, is refused.
 
 ## Security
 

@@ -39,6 +39,7 @@ var (
 	ErrExpired        = errors.New("token has expired")
 	ErrNotYetValid    = errors.New("token is not valid yet")
 	ErrAudience       = errors.New("token is not addressed to this server")
+	ErrType           = errors.New("token type is not accepted")
 	ErrClaimMalformed = errors.New("required claim is missing or malformed")
 )
 
@@ -52,6 +53,14 @@ type Issuer struct {
 	Algorithms []string
 	// Keys is the issuer's JWK Set, from ParseJWKS.
 	Keys []JWK
+	// Types, when not empty, lists the "typ" header values accepted from
+	// this issuer (RFC 8725 §3.11). Values are compared as media types,
+	// so "at+jwt" and "application/AT+JWT" are the same (RFC 7515 §4.1.9).
+	Types []string
+	// UntypedAccessTokens lets VerifyAccessToken accept a token without
+	// "typ" at+jwt from this issuer. RFC 9068 §4 requires the type, but
+	// some issuers do not send it.
+	UntypedAccessTokens bool
 }
 
 // Verifier verifies tokens from a fixed set of issuers.
@@ -78,6 +87,7 @@ func NewVerifier(issuers []Issuer) (*Verifier, error) {
 		}
 		issuer.Algorithms = slices.Clone(issuer.Algorithms)
 		issuer.Keys = slices.Clone(issuer.Keys)
+		issuer.Types = normalizeTypes(issuer.Types)
 		verifier.issuers[issuer.Issuer] = &issuer
 	}
 	return verifier, nil
@@ -104,12 +114,38 @@ func checkIssuer(issuer *Issuer) error {
 	if len(issuer.Keys) > KeysMax {
 		return fmt.Errorf("more than %d keys", KeysMax)
 	}
-	for _, key := range issuer.Keys {
-		if key.Key == nil {
-			return errors.New("a key has no public key")
+	for index, key := range issuer.Keys {
+		if err := checkKey(key.Key); err != nil {
+			return fmt.Errorf("keys[%d]: %w", index, err)
+		}
+	}
+	for _, mediaType := range issuer.Types {
+		if mediaType == "" {
+			return errors.New("an accepted type is empty")
 		}
 	}
 	return nil
+}
+
+// mediaTypeAccessToken is the "typ" of a JWT access token (RFC 9068 §2.1).
+const mediaTypeAccessToken = "application/at+jwt"
+
+// normalizeType applies RFC 7515 §4.1.9: a "typ" without a "/" means
+// "application/" + typ, and media types compare case-insensitively.
+func normalizeType(mediaType string) string {
+	mediaType = strings.ToLower(mediaType)
+	if mediaType != "" && !strings.Contains(mediaType, "/") {
+		mediaType = "application/" + mediaType
+	}
+	return mediaType
+}
+
+func normalizeTypes(types []string) []string {
+	out := make([]string, 0, len(types))
+	for _, mediaType := range types {
+		out = append(out, normalizeType(mediaType))
+	}
+	return out
 }
 
 // Claims are the checked claims of a verified token.
@@ -123,6 +159,8 @@ type Claims struct {
 	IssuedAt  time.Time
 	// KeyID is the "kid" of the key that verified the signature.
 	KeyID string
+	// Type is the header "typ" as a full lower-case media type, or empty.
+	Type string
 	// Set is the whole claims set, for the claims later steps read
 	// (act and may_act, RFC 8693 §4.1 and §4.4).
 	Set map[string]any
@@ -137,9 +175,20 @@ type token struct {
 }
 
 // Verify checks a JWT as RFC 7519 §7.2 and RFC 7515 §5.2 describe, then
-// checks iss, sub, aud, exp, nbf and iat. Any failure is an error; Claims
-// is returned only for a token that passed every check.
+// checks typ, iss, sub, aud, exp, nbf and iat. Any failure is an error;
+// Claims is returned only for a token that passed every check.
 func (verifier *Verifier) Verify(text string, now time.Time) (*Claims, error) {
+	return verifier.verify(text, now, false)
+}
+
+// VerifyAccessToken is Verify for a token presented as an access token. It
+// also requires "typ" at+jwt (RFC 9068 §4) unless the issuer sets
+// UntypedAccessTokens.
+func (verifier *Verifier) VerifyAccessToken(text string, now time.Time) (*Claims, error) {
+	return verifier.verify(text, now, true)
+}
+
+func (verifier *Verifier) verify(text string, now time.Time, accessToken bool) (*Claims, error) {
 	decoded, err := decodeToken(text)
 	if err != nil {
 		return nil, err
@@ -158,11 +207,16 @@ func (verifier *Verifier) Verify(text string, now time.Time) (*Claims, error) {
 	if err != nil {
 		return nil, err
 	}
+	mediaType, err := verifyTokenType(issuer, decoded.header, accessToken)
+	if err != nil {
+		return nil, err
+	}
 	claims, err := verifyClaims(issuer, decoded.claims, now)
 	if err != nil {
 		return nil, err
 	}
 	claims.KeyID = keyID
+	claims.Type = mediaType
 	// Assert what was checked, on the side that consumes it.
 	if claims.Issuer != issuer.Issuer {
 		return nil, fmt.Errorf("%w: internal: issuer changed after verification", ErrMalformed)
@@ -179,6 +233,12 @@ func (verifier *Verifier) Verify(text string, now time.Time) (*Claims, error) {
 func decodeToken(text string) (*token, error) {
 	if len(text) > TokenBytesMax {
 		return nil, fmt.Errorf("%w: over %d bytes", ErrMalformed, TokenBytesMax)
+	}
+	// RFC 7515 §2 and §7.1: base64url characters and exactly two periods.
+	// Go's decoder skips CR and LF even in strict mode, so they are
+	// refused here.
+	if strings.ContainsFunc(text, notCompactCharacter) {
+		return nil, fmt.Errorf("%w: a character outside base64url and \".\"", ErrMalformed)
 	}
 	// RFC 7515 §7.1: exactly two periods. A JWE has four (RFC 7516 §7.1)
 	// and is refused: trueque has no decryption key.
@@ -237,9 +297,11 @@ func checkHeader(header map[string]any) error {
 	if contentType, ok := header["cty"].(string); ok && strings.EqualFold(contentType, "JWT") {
 		return fmt.Errorf("%w: nested JWTs are not accepted", ErrMalformed)
 	}
-	if value, present := header["kid"]; present {
-		if _, ok := value.(string); !ok {
-			return fmt.Errorf("%w: header \"kid\" is not a string", ErrMalformed)
+	for _, name := range []string{"kid", "typ"} {
+		if value, present := header[name]; present {
+			if _, ok := value.(string); !ok {
+				return fmt.Errorf("%w: header %q is not a string", ErrMalformed, name)
+			}
 		}
 	}
 	return nil
@@ -274,6 +336,21 @@ func verifyTokenSignature(issuer *Issuer, decoded *token) (string, error) {
 		return "", fmt.Errorf("%w: no key of the issuer fits the header", ErrSignature)
 	}
 	return "", ErrSignature
+}
+
+// verifyTokenType checks "typ" against the issuer's Types and, for an
+// access token, against RFC 9068 §4. checkHeader has made sure that a
+// "typ" present is a string.
+func verifyTokenType(issuer *Issuer, header map[string]any, accessToken bool) (string, error) {
+	raw, _ := header["typ"].(string)
+	mediaType := normalizeType(raw)
+	if len(issuer.Types) > 0 && !slices.Contains(issuer.Types, mediaType) {
+		return "", ErrType
+	}
+	if accessToken && !issuer.UntypedAccessTokens && mediaType != mediaTypeAccessToken {
+		return "", fmt.Errorf("%w: an access token must have typ at+jwt", ErrType)
+	}
+	return mediaType, nil
 }
 
 // verifyClaims checks the registered claims of RFC 7519 §4.1. exp, sub and
@@ -377,4 +454,14 @@ func numericDate(set map[string]any, name string) (time.Time, bool, error) {
 	}
 	whole, fraction := math.Modf(seconds)
 	return time.Unix(int64(whole), int64(fraction*1e9)).UTC(), true, nil
+}
+
+func notCompactCharacter(character rune) bool {
+	switch {
+	case character >= 'A' && character <= 'Z', character >= 'a' && character <= 'z':
+		return false
+	case character >= '0' && character <= '9', character == '-', character == '_', character == '.':
+		return false
+	}
+	return true
 }

@@ -1,8 +1,14 @@
 package jwt
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"errors"
+	"math/big"
 	"slices"
 	"strings"
 	"testing"
@@ -124,6 +130,12 @@ func TestVerifyRefusals(t *testing.T) {
 			testClaims()), ErrMalformed},
 		{"nested JWT", signer.sign(t, with(header, "cty", "JWT"), testClaims()), ErrMalformed},
 		{"kid is a number", signer.sign(t, with(header, "kid", 1), testClaims()), ErrMalformed},
+		{"typ is a number", signer.sign(t, with(header, "typ", 1), testClaims()), ErrMalformed},
+		{"newline inside", parts[0] + ".\n" + parts[1] + "." + parts[2], ErrMalformed},
+		{"non-strict base64 signature", parts[0] + "." + parts[1] + "." +
+			nonStrict(t, parts[2]), ErrMalformed},
+		{"ES256 signature of 65 bytes", parts[0] + "." + parts[1] + "." +
+			widenECDSA(t, parts[2]), ErrSignature},
 		// RFC 8725 §3.1: only the issuer's algorithms.
 		{"alg none", encodeSegment(t, map[string]any{"alg": "none"}) + "." + parts[1] + ".",
 			ErrAlgorithm},
@@ -137,7 +149,7 @@ func TestVerifyRefusals(t *testing.T) {
 			"." + parts[2], ErrSignature},
 		{"signature cut", parts[0] + "." + parts[1] + "." + parts[2][:20], ErrSignature},
 		{"no signature", parts[0] + "." + parts[1] + ".", ErrSignature},
-		{"signature of another token", parts[0] + "." + parts[1] + "." +
+		{"all-zero ECDSA signature", parts[0] + "." + parts[1] + "." +
 			encode(make([]byte, 64)), ErrSignature},
 		// RFC 7519 §4.1.
 		{"unknown issuer", signer.token(t, testClaims("iss", "https://evil.example")),
@@ -172,7 +184,7 @@ func TestVerifyRefusals(t *testing.T) {
 		{"iat is a string", signer.token(t, testClaims("iat", "0")), ErrClaimMalformed},
 	}
 	sentinels := []error{ErrMalformed, ErrIssuer, ErrAlgorithm, ErrSignature, ErrExpired,
-		ErrNotYetValid, ErrAudience, ErrClaimMalformed}
+		ErrNotYetValid, ErrAudience, ErrClaimMalformed, ErrType}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			claims, err := verifier.Verify(test.token, testNow)
@@ -194,6 +206,127 @@ func TestVerifyRefusals(t *testing.T) {
 
 // An RS256 token must not verify against an EC or Ed25519 key, and an
 // ES256 signature must not verify against a P-384 key.
+// A key without "alg" is matched on its type alone: an RS256 or ES256
+// token must not verify against an alg-less P-384 key.
+func TestVerifyAlgorithmlessKey(t *testing.T) {
+	ecSigner := newTestSigner(t, "ES384", "k1")
+	key := ecSigner.jwk()
+	key.Algorithm = ""
+	verifier := mustVerifier(t, Issuer{Issuer: testIssuer, Audience: testAudience,
+		Algorithms: []string{"RS256", "ES256", "ES384"}, Keys: []JWK{key}})
+	for name, token := range map[string]string{
+		"RS256":        newTestSigner(t, "RS256", "k1").token(t, testClaims()),
+		"ES256 header": ecSigner.sign(t, ecSigner.header("alg", "ES256"), testClaims()),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := verifier.Verify(token, testNow)
+			if !errors.Is(err, ErrSignature) {
+				t.Fatalf("want %v, got %v", ErrSignature, err)
+			}
+			// The key must be ruled out by type, before any signature check.
+			if !strings.Contains(err.Error(), "no key of the issuer fits") {
+				t.Fatalf("the key was tried: %v", err)
+			}
+		})
+	}
+	if _, err := verifier.Verify(ecSigner.token(t, testClaims()), testNow); err != nil {
+		t.Fatalf("the matching ES384 token: %v", err)
+	}
+}
+
+// RFC 7518 §3.5: the PSS salt is as long as the hash. A PS256 signature
+// with an empty salt is refused.
+func TestVerifyPSSSaltLength(t *testing.T) {
+	signer := newTestSigner(t, "PS256", "k1")
+	input := encodeSegment(t, signer.header()) + "." + encodeSegment(t, testClaims())
+	hash, sum := digest("PS256", []byte(input))
+	signature, err := rsa.SignPSS(rand.Reader, signer.private.(*rsa.PrivateKey), hash, sum,
+		&rsa.PSSOptions{SaltLength: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := input + "." + base64.RawURLEncoding.EncodeToString(signature)
+	if _, err := testVerifier(t, signer).Verify(token, testNow); !errors.Is(err, ErrSignature) {
+		t.Fatalf("want %v, got %v", ErrSignature, err)
+	}
+}
+
+// Issuer.Types pins "typ", compared as a media type (RFC 7515 §4.1.9).
+func TestVerifyTypes(t *testing.T) {
+	signer := newTestSigner(t, "EdDSA", "k1")
+	verifier := mustVerifier(t, Issuer{Issuer: testIssuer, Audience: testAudience,
+		Algorithms: []string{"EdDSA"}, Keys: []JWK{signer.jwk()}, Types: []string{"JWT"}})
+	for _, typ := range []string{"JWT", "jwt", "application/jwt", "Application/JWT"} {
+		token := signer.sign(t, signer.header("typ", typ), testClaims())
+		claims, err := verifier.Verify(token, testNow)
+		if err != nil {
+			t.Fatalf("typ %q: %v", typ, err)
+		}
+		if claims.Type != "application/jwt" {
+			t.Fatalf("typ %q kept as %q", typ, claims.Type)
+		}
+	}
+	for _, typ := range []any{"at+jwt", "jwt; charset=x", "text/jwt", nil} {
+		token := signer.sign(t, signer.header("typ", typ), testClaims())
+		if _, err := verifier.Verify(token, testNow); !errors.Is(err, ErrType) {
+			t.Fatalf("typ %v: want %v, got %v", typ, ErrType, err)
+		}
+	}
+}
+
+// RFC 9068 §4: an access token must carry typ at+jwt, unless the issuer
+// is configured to send untyped ones.
+func TestVerifyAccessToken(t *testing.T) {
+	signer := newTestSigner(t, "EdDSA", "k1")
+	typed := mustVerifier(t, Issuer{Issuer: testIssuer, Audience: testAudience,
+		Algorithms: []string{"EdDSA"}, Keys: []JWK{signer.jwk()}})
+	untyped := mustVerifier(t, Issuer{Issuer: testIssuer, Audience: testAudience,
+		Algorithms: []string{"EdDSA"}, Keys: []JWK{signer.jwk()}, UntypedAccessTokens: true})
+	for _, typ := range []string{"at+jwt", "application/AT+JWT"} {
+		token := signer.sign(t, signer.header("typ", typ), testClaims())
+		if _, err := typed.VerifyAccessToken(token, testNow); err != nil {
+			t.Fatalf("typ %q: %v", typ, err)
+		}
+	}
+	for _, typ := range []any{"JWT", nil} {
+		token := signer.sign(t, signer.header("typ", typ), testClaims())
+		if _, err := typed.VerifyAccessToken(token, testNow); !errors.Is(err, ErrType) {
+			t.Fatalf("typ %v: want %v, got %v", typ, ErrType, err)
+		}
+		if _, err := untyped.VerifyAccessToken(token, testNow); err != nil {
+			t.Fatalf("typ %v with UntypedAccessTokens: %v", typ, err)
+		}
+		if _, err := typed.Verify(token, testNow); err != nil {
+			t.Fatalf("typ %v is fine outside VerifyAccessToken: %v", typ, err)
+		}
+	}
+}
+
+// nonStrict sets the unused low bits of the last base64url character, which
+// a non-strict decoder ignores.
+func nonStrict(t *testing.T, encoded string) string {
+	t.Helper()
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	last := strings.IndexByte(alphabet, encoded[len(encoded)-1])
+	if last < 0 || last&1 != 0 {
+		t.Fatalf("unexpected last character in %q", encoded)
+	}
+	return encoded[:len(encoded)-1] + string(alphabet[last|1])
+}
+
+// widenECDSA turns a 64-byte ES256 signature r||s into r||0x00||s. Read
+// with the wrong split, s keeps its value, so only the length check
+// refuses it.
+func widenECDSA(t *testing.T, encoded string) string {
+	t.Helper()
+	signature, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil || len(signature) != 64 {
+		t.Fatalf("not an ES256 signature: %v", err)
+	}
+	wide := append(append(append([]byte{}, signature[:32]...), 0), signature[32:]...)
+	return base64.RawURLEncoding.EncodeToString(wide)
+}
+
 func TestVerifyKeyTypeMismatch(t *testing.T) {
 	rsaSigner := newTestSigner(t, "RS256", "k1")
 	ecSigner := newTestSigner(t, "ES384", "k1")
@@ -268,6 +401,28 @@ func TestNewVerifierRefusals(t *testing.T) {
 		"alg HS256":         change(func(issuer *Issuer) { issuer.Algorithms = []string{"HS256"} }),
 		"no key":            change(func(issuer *Issuer) { issuer.Keys = nil }),
 		"key without value": change(func(issuer *Issuer) { issuer.Keys = []JWK{{KeyID: "k"}} }),
+		"RSA 1024 bits": change(func(issuer *Issuer) {
+			modulus := new(big.Int).Lsh(big.NewInt(1), 1023)
+			issuer.Keys = []JWK{{Key: &rsa.PublicKey{N: modulus, E: 65537}}}
+		}),
+		"RSA even exponent": change(func(issuer *Issuer) {
+			modulus := new(big.Int).Lsh(big.NewInt(1), 2047)
+			issuer.Keys = []JWK{{Key: &rsa.PublicKey{N: modulus, E: 4}}}
+		}),
+		"nil RSA key": change(func(issuer *Issuer) {
+			issuer.Keys = []JWK{{Key: (*rsa.PublicKey)(nil)}}
+		}),
+		"EC P-224": change(func(issuer *Issuer) {
+			private, _ := ecdsa.GenerateKey(elliptic.P224(), rand.Reader)
+			issuer.Keys = []JWK{{Key: private.Public()}}
+		}),
+		"Ed25519 31 bytes": change(func(issuer *Issuer) {
+			issuer.Keys = []JWK{{Key: ed25519.PublicKey(make([]byte, 31))}}
+		}),
+		"HMAC secret as key": change(func(issuer *Issuer) {
+			issuer.Keys = []JWK{{Key: []byte("secret")}}
+		}),
+		"empty type":        change(func(issuer *Issuer) { issuer.Types = []string{""} }),
 		"same issuer twice": {good, good},
 		"too many issuers":  slices.Repeat([]Issuer{good}, IssuersMax+1),
 		"too many keys": change(func(issuer *Issuer) {
@@ -304,6 +459,7 @@ func FuzzVerify(f *testing.F) {
 	f.Add(signer.token(f, testClaims("aud", []string{"a", testAudience}, "nbf", 1)))
 	f.Add(signer.token(f, testClaims("exp", 1)))
 	f.Add(signer.sign(f, `{"alg":"EdDSA","alg":"none"}`, testClaims()))
+	f.Add(signer.sign(f, signer.header("typ", "at+jwt"), testClaims()))
 	f.Add("e30.e30.")
 	f.Add("..")
 	f.Fuzz(func(t *testing.T, token string) {
@@ -322,6 +478,10 @@ func FuzzVerify(f *testing.F) {
 		}
 		if !testNow.Before(claims.Expiry.Add(ClockSkew)) {
 			t.Fatalf("accepted an expired token: %v", claims.Expiry)
+		}
+		access, err := verifier.VerifyAccessToken(token, testNow)
+		if err == nil && access.Type != "application/at+jwt" {
+			t.Fatalf("accepted an access token typed %q", access.Type)
 		}
 	})
 }

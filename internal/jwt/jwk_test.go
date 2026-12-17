@@ -49,68 +49,82 @@ func TestParseJWKSRoundTrip(t *testing.T) {
 }
 
 // RFC 7517 §5: keys that cannot be used are skipped, not fatal.
+// RFC 7517 §5: a key that cannot be used is skipped, not fatal. trueque
+// skips malformed and out-of-range keys the same way.
 func TestParseJWKSSkips(t *testing.T) {
 	good := newTestSigner(t, "EdDSA", "good").jwkJSON()
-	members := []map[string]any{
-		{"kty": "oct-future", "kid": "unknown type"},
-		with(good, "kid", "encryption", "use", "enc"),
-		with(good, "kid", "no verify", "key_ops", []string{"sign"}),
-		with(good, "kid", "other alg", "alg", "HS256"),
-		with(good, "kid", "X25519", "crv", "X25519"),
-		with(newTestSigner(t, "ES256", "secp256k1").jwkJSON(), "crv", "secp256k1"),
-		good,
+	ed := newTestSigner(t, "EdDSA", "ed").jwkJSON()
+	ec := newTestSigner(t, "ES256", "ec").jwkJSON()
+	rsaKey := newTestSigner(t, "RS256", "rsa").jwkJSON()
+	encode := base64.RawURLEncoding.EncodeToString
+	ecPoint, _ := base64.RawURLEncoding.DecodeString(ec["y"].(string))
+	ecPoint[len(ecPoint)-1] ^= 1
+	rsaModulus, _ := base64.RawURLEncoding.DecodeString(rsaKey["n"].(string))
+	skipped := map[string]map[string]any{
+		"unknown type":           {"kty": "oct-future"},
+		"no kty":                 with(ed, "kty", nil),
+		"encryption key":         with(ed, "use", "enc"),
+		"key_ops without verify": with(ed, "key_ops", []string{"sign"}),
+		"unsupported alg":        with(ed, "alg", "HS256"),
+		"X25519":                 with(ed, "crv", "X25519"),
+		"secp256k1":              with(ec, "crv", "secp256k1"),
+		"Ed25519 short":          with(ed, "x", encode(make([]byte, 31))),
+		"Ed25519 padded x":       with(ed, "x", ed["x"].(string)+"="),
+		"Ed25519 no x":           with(ed, "x", nil),
+		"EC short coordinate":    with(ec, "x", encode(make([]byte, 31))),
+		"EC point off curve":     with(ec, "y", encode(ecPoint)),
+		"EC alg of other curve":  with(ec, "alg", "ES384"),
+		"RSA 1024 bits": with(rsaKey, "n",
+			encode(append([]byte{0x80}, make([]byte, 127)...))),
+		"RSA leading zero":   with(rsaKey, "n", encode(append([]byte{0}, rsaModulus...))),
+		"RSA even exponent":  with(rsaKey, "e", encode([]byte{2})),
+		"RSA exponent 1":     with(rsaKey, "e", encode([]byte{1})),
+		"RSA huge exponent":  with(rsaKey, "e", encode([]byte{1, 0, 0, 0, 1})),
+		"RSA alg on Ed25519": with(ed, "alg", "RS256"),
+		"EdDSA alg on RSA":   with(rsaKey, "alg", "EdDSA"),
 	}
-	keys, err := ParseJWKS(jwksDocument(t, members...))
-	if err != nil {
-		t.Fatalf("ParseJWKS: %v", err)
-	}
-	if len(keys) != 1 || keys[0].KeyID != "good" {
-		t.Fatalf("want only the good key, got %+v", keys)
+	for name, member := range skipped {
+		t.Run(name, func(t *testing.T) {
+			keys, err := ParseJWKS(jwksDocument(t, member, good))
+			if err != nil {
+				t.Fatalf("ParseJWKS: %v", err)
+			}
+			if len(keys) != 1 || keys[0].KeyID != "good" {
+				t.Fatalf("want only the good key, got %+v", keys)
+			}
+			if _, err := ParseJWKS(jwksDocument(t, member)); !errors.Is(err, ErrJWKS) {
+				t.Fatalf("a set with only this key must be refused, got %v", err)
+			}
+		})
 	}
 }
 
+// Private key material and members of the wrong JSON type refuse the
+// whole set: they mean the set is not what the operator thinks it is.
 func TestParseJWKSRefusals(t *testing.T) {
 	ed := newTestSigner(t, "EdDSA", "ed").jwkJSON()
-	ec := newTestSigner(t, "ES256", "ec").jwkJSON()
 	rsaKey := newTestSigner(t, "RS256", "rsa").jwkJSON()
 	encode := base64.RawURLEncoding.EncodeToString
 	many := make([]map[string]any, KeysMax+1)
 	for index := range many {
 		many[index] = ed
 	}
-	ecPoint, _ := base64.RawURLEncoding.DecodeString(ec["y"].(string))
-	ecPoint[len(ecPoint)-1] ^= 1
-	rsaModulus, _ := base64.RawURLEncoding.DecodeString(rsaKey["n"].(string))
 	cases := map[string][]byte{
-		"not JSON":              []byte("{"),
-		"not an object":         []byte("[]"),
-		"no keys":               []byte(`{}`),
-		"keys not an array":     []byte(`{"keys":{}}`),
-		"key not an object":     []byte(`{"keys":["x"]}`),
-		"duplicate member":      []byte(`{"keys":[],"keys":[]}`),
-		"only skipped keys":     jwksDocument(t, with(ed, "use", "enc")),
-		"empty":                 jwksDocument(t),
-		"too many keys":         jwksDocument(t, many...),
-		"private Ed25519":       jwksDocument(t, with(ed, "d", encode(make([]byte, 32)))),
-		"symmetric key":         jwksDocument(t, map[string]any{"kty": "oct", "k": "c2VjcmV0"}),
-		"RSA private factor":    jwksDocument(t, with(rsaKey, "p", "AQ")),
-		"kid not a string":      jwksDocument(t, with(ed, "kid", 1)),
-		"key_ops not an array":  jwksDocument(t, with(ed, "key_ops", "verify")),
-		"Ed25519 short":         jwksDocument(t, with(ed, "x", encode(make([]byte, 31)))),
-		"Ed25519 padded x":      jwksDocument(t, with(ed, "x", ed["x"].(string)+"=")),
-		"Ed25519 no x":          jwksDocument(t, with(ed, "x", nil)),
-		"EC short coordinate":   jwksDocument(t, with(ec, "x", encode(make([]byte, 31)))),
-		"EC point off curve":    jwksDocument(t, with(ec, "y", encode(ecPoint))),
-		"EC alg of other curve": jwksDocument(t, with(ec, "alg", "ES384")),
-		"RSA 1024 bits": jwksDocument(t, with(rsaKey, "n",
-			encode(append([]byte{0x80}, make([]byte, 127)...)))),
-		"RSA leading zero": jwksDocument(t, with(rsaKey, "n",
-			encode(append([]byte{0}, rsaModulus...)))),
-		"RSA even exponent":    jwksDocument(t, with(rsaKey, "e", encode([]byte{2}))),
-		"RSA exponent 1":       jwksDocument(t, with(rsaKey, "e", encode([]byte{1}))),
-		"RSA huge exponent":    jwksDocument(t, with(rsaKey, "e", encode(make([]byte, 5)))),
-		"RSA alg on Ed25519":   jwksDocument(t, with(ed, "alg", "RS256")),
-		"EdDSA alg on RSA":     jwksDocument(t, with(rsaKey, "alg", "EdDSA")),
+		"not JSON":             []byte("{"),
+		"not an object":        []byte("[]"),
+		"no keys":              []byte(`{}`),
+		"keys not an array":    []byte(`{"keys":{}}`),
+		"key not an object":    []byte(`{"keys":["x"]}`),
+		"duplicate member":     []byte(`{"keys":[],"keys":[]}`),
+		"empty":                jwksDocument(t),
+		"too many keys":        jwksDocument(t, many...),
+		"private Ed25519":      jwksDocument(t, ed, with(ed, "d", encode(make([]byte, 32)))),
+		"symmetric key":        jwksDocument(t, ed, map[string]any{"kty": "oct", "k": "c2VjcmV0"}),
+		"RSA private factor":   jwksDocument(t, ed, with(rsaKey, "p", "AQ")),
+		"kid not a string":     jwksDocument(t, ed, with(ed, "kid", 1)),
+		"x not a string":       jwksDocument(t, ed, with(ed, "x", 1)),
+		"n not a string":       jwksDocument(t, ed, with(rsaKey, "n", []any{})),
+		"key_ops not an array": jwksDocument(t, ed, with(ed, "key_ops", "verify")),
 		"invalid UTF-8 in kid": []byte("{\"keys\":[{\"kty\":\"OKP\",\"kid\":\"\xff\"}]}"),
 	}
 	cases["too large"] = jwksDocument(t, map[string]any{"x": strings.Repeat("a", JWKSBytesMax)})

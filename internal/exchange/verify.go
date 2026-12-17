@@ -51,7 +51,11 @@ func verifyToken(name, token, tokenType string, verifier *jwt.Verifier,
 	if !jwtTokenType(tokenType) {
 		return nil, invalidRequest("%s_type is not a JWT type this server accepts", name)
 	}
-	claims, err := verifier.Verify(token, now)
+	verify := verifier.Verify
+	if tokenType == TokenTypeAccessToken {
+		verify = verifier.VerifyAccessToken
+	}
+	claims, err := verify(token, now)
 	if err != nil {
 		// The description is fixed text per reason. Nothing from the token
 		// is echoed, since error_description is limited to a small ASCII
@@ -86,6 +90,8 @@ func verifyTokenReason(err error) string {
 		return "is not valid yet"
 	case errors.Is(err, jwt.ErrAudience):
 		return "is not addressed to this server"
+	case errors.Is(err, jwt.ErrType):
+		return "has a typ header this server does not accept for it"
 	case errors.Is(err, jwt.ErrClaimMalformed):
 		return "has a missing or malformed claim"
 	}

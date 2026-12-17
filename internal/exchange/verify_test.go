@@ -27,6 +27,13 @@ func verifyKey() ed25519.PrivateKey {
 
 func signedToken(t *testing.T, changes ...any) string {
 	t.Helper()
+	return typedToken(t, "", changes...)
+}
+
+// typedToken signs a token whose header "typ" is mediaType, or has no typ
+// when mediaType is empty.
+func typedToken(t *testing.T, mediaType string, changes ...any) string {
+	t.Helper()
 	claims := map[string]any{
 		"iss": verifyIssuer,
 		"sub": "alice",
@@ -44,7 +51,11 @@ func signedToken(t *testing.T, changes ...any) string {
 		}
 		return base64.RawURLEncoding.EncodeToString(document)
 	}
-	input := encode(map[string]any{"alg": "EdDSA", "kid": "k1"}) + "." + encode(claims)
+	header := map[string]any{"alg": "EdDSA", "kid": "k1"}
+	if mediaType != "" {
+		header["typ"] = mediaType
+	}
+	input := encode(header) + "." + encode(claims)
 	signature := ed25519.Sign(verifyKey(), []byte(input))
 	return input + "." + base64.RawURLEncoding.EncodeToString(signature)
 }
@@ -64,7 +75,7 @@ func verifyVerifier(t *testing.T) *jwt.Verifier {
 }
 
 func TestVerifyTokensImpersonation(t *testing.T) {
-	request, err := Parse(form("grant_type", GrantType, "subject_token", signedToken(t),
+	request, err := Parse(form("grant_type", GrantType, "subject_token", typedToken(t, "at+jwt"),
 		"subject_token_type", TokenTypeAccessToken))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -117,6 +128,8 @@ func TestVerifyTokensRefusals(t *testing.T) {
 		{"ID-JAG subject", subject(good, TokenTypeIDJAG), "subject_token_type"},
 		{"unknown type", subject(good, "urn:example:token-type:x"), "subject_token_type"},
 		{"not a JWT", subject("opaque-token", TokenTypeAccessToken), "well-formed"},
+		{"access token without at+jwt", subject(good, TokenTypeAccessToken), "typ"},
+		{"access token typed JWT", subject(typedToken(t, "JWT"), TokenTypeAccessToken), "typ"},
 		{"unknown issuer", subject(signedToken(t, "iss", "https://evil.example"), TokenTypeJWT),
 			"issuer"},
 		{"expired", subject(signedToken(t, "exp", verifyNow.Add(-time.Hour).Unix()),
