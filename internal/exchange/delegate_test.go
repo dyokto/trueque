@@ -137,6 +137,10 @@ func TestDelegateRefusals(t *testing.T) {
 		{"may_act with numeric iss", &Tokens{Subject: subject(map[string]any{
 			"may_act": map[string]any{"sub": "agent", "iss": 1}}), Actor: agent},
 			"malformed iss"},
+		{"impersonation with may_act", &Tokens{Subject: subject(map[string]any{
+			"may_act": map[string]any{"sub": "someone-else"}})}, "needs an actor_token"},
+		{"impersonation with malformed may_act", &Tokens{Subject: subject(map[string]any{
+			"may_act": "not-an-object"})}, "needs an actor_token"},
 		{"may_act with an unchecked member", &Tokens{Subject: subject(map[string]any{
 			"may_act": map[string]any{"sub": "agent", "client_id": "c"}}), Actor: agent},
 			"does not check"},
