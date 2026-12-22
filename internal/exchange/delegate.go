@@ -47,6 +47,13 @@ func Delegate(tokens *Tokens) (*Delegation, error) {
 		return nil, err
 	}
 	if tokens.Actor == nil {
+		// may_act names who may act for the subject (RFC 8693 §4.4). With
+		// no actor_token there is nothing to compare it with, and the
+		// client is not checked against it, so the request is refused
+		// rather than the claim dropped.
+		if _, ok := tokens.Subject.Set["may_act"]; ok {
+			return nil, invalidRequest("subject_token may_act claim needs an actor_token")
+		}
 		return &Delegation{Act: prior}, nil
 	}
 	// An actor token that itself carries act names someone acting for the
