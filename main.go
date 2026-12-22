@@ -1,7 +1,7 @@
 // Command trueque is an OAuth 2.0 Token Exchange (RFC 8693) server.
 //
-// Pre-alpha: only the request parser and token verification exist. The
-// server does not start yet.
+// Pre-alpha: only the request parser, token verification and the act claim
+// exist. The server does not start yet.
 package main
 
 import (

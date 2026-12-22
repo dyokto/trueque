@@ -30,6 +30,9 @@ Each step either returns a value the next step needs or refuses. No step has a d
 - **JWS verification uses Go's crypto packages**, not a JOSE library. RS, PS, ES (P-256, P-384, P-521) and EdDSA / Ed25519 are what issuers sign with, and each is a few lines over `crypto/rsa`, `crypto/ecdsa` and `crypto/ed25519`.
 - **`typ` is checked when it is configured.** An issuer can list the `typ` values it sends (RFC 8725 §3.11), compared as media types (RFC 7515 §4.1.9). A subject or actor token of type `access_token` must be typed `at+jwt` (RFC 9068 §4) unless its issuer is marked as sending untyped access tokens.
 - **Unusable keys are skipped, private keys refuse the set.** A malformed or out-of-range JWK is left out of the set, as RFC 7517 §5 does for unknown key types. A key given in code gets the same limits.
+- **The `act` chain is carried, never rebuilt.** The actor token's `sub` and `iss` become the outermost `act`, and the subject token's `act` nests under it (RFC 8693 §4.1). Impersonation keeps the subject token's `act` as it is, so exchanging a delegated token cannot drop its actors. An actor that is already outermost is not added again. Only `sub`, `iss` and the nested `act` are kept; a chain over 8 actors is refused.
+- **`may_act` is checked when present, not required.** It must name the actor by `sub`, and by `iss` if it lists one (RFC 8693 §4.4). A member other than `sub` or `iss` is a condition trueque cannot check, so the request is refused. Without `may_act`, whether the actor may act is left to the decide step.
+- **An actor token that carries `act` is refused.** It names someone acting for the actor, and RFC 8693 does not say whose chain that joins.
 - **Supported token types are `jwt`, `access_token` and `id_token`**, all verified as JWTs. ID-JAG waits for phase 2.
 
 ## Open work
