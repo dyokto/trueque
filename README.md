@@ -4,7 +4,7 @@
 
 An OAuth 2.0 Token Exchange server ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) in one Go binary. It takes a token from an issuer you trust, decides whether the caller may exchange it, and issues a token for the next hop with the audience narrowed and the delegation chain recorded in `act`. Apache-2.0.
 
-> **Status: pre-alpha.** Only the request parser and token verification exist. The server does not start yet. Do not deploy it.
+> **Status: pre-alpha.** Only the request parser, token verification and the `act` claim exist. The server does not start yet. Do not deploy it.
 
 ## Why
 
@@ -35,6 +35,7 @@ Which exchanges are allowed is decided by a local policy file, or by asking an [
 
 - `internal/exchange`: parses a token exchange request body (RFC 8693 §2.1) with fixed bounds on size, parameter count and target count, refuses repeated parameters (RFC 6749 §3.2), and checks `resource` against RFC 8707 §2. It has table tests for each refusal and a fuzz target that runs in CI.
 - `internal/jwt`: verifies a JWS-signed JWT against configured issuers (RFC 7519 §7.2, RFC 7515 §5.2). Each issuer pins `iss`, the expected `aud`, the allowed `alg` values and a JWK Set. `exp`, `sub` and `aud` are required, `nbf` is checked when present, an issuer can pin `typ`, an `access_token` must be typed `at+jwt` (RFC 9068 §4), and `none`, HMAC, `crit`, JWE and nested JWTs are refused. `exchange.VerifyTokens` runs it on `subject_token` and `actor_token` and refuses with `invalid_request` (RFC 8693 §2.2.2). Only Go's standard library is used. Fuzz targets cover the token and the JWK Set.
+- `exchange.Delegate` builds the `act` claim for the issued token (RFC 8693 §4.1): the actor goes outermost and the subject token's own `act` nests under it, so earlier actors are kept; impersonation carries the subject token's `act` unchanged. A `may_act` claim in the subject token (RFC 8693 §4.4) must name the actor by `sub`, and by `iss` when it lists one. A chain over 8 actors, an actor token that carries `act`, and a `may_act` member other than `sub` and `iss` are refused.
 
 ## Build and test
 
