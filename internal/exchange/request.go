@@ -37,11 +37,13 @@ const (
 	parameterNameBytes = 64
 )
 
-// Error codes a token endpoint returns. invalid_request is RFC 6749 §5.2;
-// invalid_target is RFC 8693 §2.2.2 and RFC 8707 §2.
+// Error codes a token endpoint returns. invalid_target is RFC 8693 §2.2.2
+// and RFC 8707 §2; the others are RFC 6749 §5.2.
 const (
-	CodeInvalidRequest = "invalid_request"
-	CodeInvalidTarget  = "invalid_target"
+	CodeInvalidRequest       = "invalid_request"
+	CodeInvalidTarget        = "invalid_target"
+	CodeInvalidScope         = "invalid_scope"
+	CodeUnsupportedGrantType = "unsupported_grant_type"
 )
 
 // Error is a refusal with the OAuth error code to send back.
@@ -71,6 +73,12 @@ type Request struct {
 	Resources          []string
 	Audiences          []string
 	Scope              string
+	// The client parameters of RFC 6749 §2.3.1 and RFC 7521 §4.2. They are
+	// not checked here; client authentication does that.
+	ClientID            string
+	ClientSecret        string
+	ClientAssertion     string
+	ClientAssertionType string
 }
 
 // Delegation reports whether the request names an actor, which RFC 8693 §1.1
@@ -159,8 +167,12 @@ func parseValues(values map[string][]string) (*Request, error) {
 		return nil, err
 	}
 	// RFC 8693 §2.1: grant_type is REQUIRED and has this exact value.
+	if single["grant_type"] == "" {
+		return nil, invalidRequest("grant_type is missing")
+	}
 	if single["grant_type"] != GrantType {
-		return nil, invalidRequest("grant_type is not %s", GrantType)
+		return nil, &Error{Code: CodeUnsupportedGrantType,
+			Description: "grant_type is not " + GrantType}
 	}
 	request := &Request{
 		SubjectToken:       single["subject_token"],
@@ -169,6 +181,11 @@ func parseValues(values map[string][]string) (*Request, error) {
 		ActorTokenType:     single["actor_token_type"],
 		RequestedTokenType: single["requested_token_type"],
 		Scope:              single["scope"],
+
+		ClientID:            single["client_id"],
+		ClientSecret:        single["client_secret"],
+		ClientAssertion:     single["client_assertion"],
+		ClientAssertionType: single["client_assertion_type"],
 	}
 	if err := checkTokens(request); err != nil {
 		return nil, err
@@ -274,7 +291,7 @@ func checkScope(scope string) error {
 			continue
 		}
 		if character < 0x21 || character == 0x22 || character == 0x5c || character > 0x7e {
-			return invalidRequest("scope contains a character RFC 6749 §3.3 does not allow")
+			return invalidRequest("scope contains a character RFC 6749 section 3.3 does not allow")
 		}
 	}
 	return nil
@@ -334,7 +351,7 @@ func parameterLabel(name string) string {
 			return "a parameter"
 		}
 	}
-	return `"` + name + `"`
+	return "'" + name + "'"
 }
 
 func isControl(character rune) bool { return character < 0x20 || character == 0x7f }

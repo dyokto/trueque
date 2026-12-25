@@ -131,3 +131,10 @@ func checkObjectValueDone(stack []checkJSONFrame) []checkJSONFrame {
 	}
 	return stack
 }
+
+// CheckDocument refuses a JSON document encoding/json would read loosely:
+// not UTF-8, not one object, or with a member name repeated.
+func CheckDocument(document []byte) error {
+	_, err := decodeObject(document)
+	return err
+}

@@ -14,6 +14,7 @@ fuzz:
 	go test ./internal/exchange -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZTIME)
 	go test ./internal/jwt -run '^$$' -fuzz '^FuzzVerify$$' -fuzztime $(FUZZTIME)
 	go test ./internal/jwt -run '^$$' -fuzz '^FuzzParseJWKS$$' -fuzztime $(FUZZTIME)
+	go test ./internal/server -run '^$$' -fuzz '^FuzzToken$$' -fuzztime $(FUZZTIME)
 
 lint:
 	test -z "$$(gofmt -l .)"

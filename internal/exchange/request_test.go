@@ -90,7 +90,7 @@ func TestParseRefusals(t *testing.T) {
 		{"no grant_type", form("subject_token", subjectJWT, "subject_token_type", TokenTypeJWT),
 			CodeInvalidRequest},
 		{"other grant_type", form("grant_type", "client_credentials",
-			"subject_token", subjectJWT, "subject_token_type", TokenTypeJWT), CodeInvalidRequest},
+			"subject_token", subjectJWT, "subject_token_type", TokenTypeJWT), CodeUnsupportedGrantType},
 		{"no subject_token", form("grant_type", GrantType, "subject_token_type", TokenTypeJWT),
 			CodeInvalidRequest},
 		{"no subject_token_type", form("grant_type", GrantType, "subject_token", subjectJWT),
@@ -206,7 +206,7 @@ func TestParseDoesNotEchoParameterNames(t *testing.T) {
 	}
 	_, err := Parse(base("scope", "a", "scope", "b"))
 	refusal := AsError(err)
-	if refusal == nil || !strings.Contains(refusal.Description, `"scope"`) {
+	if refusal == nil || !strings.Contains(refusal.Description, "'scope'") {
 		t.Fatalf("a known name is still quoted: %v", err)
 	}
 }

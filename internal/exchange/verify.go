@@ -62,6 +62,12 @@ func verifyToken(name, token, tokenType string, verifier *jwt.Verifier,
 		// set (RFC 6749 §5.2) and the token is the caller's credential.
 		return nil, invalidRequest("%s %s", name, verifyTokenReason(err))
 	}
+	// RFC 7800 §3.1: the presenter has to prove it holds a key. This server
+	// does not ask for the proof, so the token must not turn into one that
+	// works without it.
+	if _, ok := claims.Set["cnf"]; ok {
+		return nil, invalidRequest("%s is bound to a key, which this server does not check", name)
+	}
 	return claims, nil
 }
 

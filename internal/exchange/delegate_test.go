@@ -59,16 +59,19 @@ func TestDelegate(t *testing.T) {
 		{"delegation nests prior actors", &Tokens{Subject: claims("alice", userIssuer,
 			map[string]any{"act": map[string]any{"sub": "bot",
 				"act": map[string]any{"sub": "first", "exp": 1}}}), Actor: agent},
-			[]string{"agent@" + agentIssuer, "bot@", "first@"}, false},
+			[]string{"agent@" + agentIssuer, "bot@" + userIssuer, "first@" + userIssuer}, false},
 		{"same actor is not added twice", &Tokens{Subject: claims("alice", userIssuer,
 			map[string]any{"act": map[string]any{"sub": "agent", "iss": agentIssuer}}),
 			Actor: agent}, []string{"agent@" + agentIssuer}, false},
 		{"same sub from another issuer is a new actor", &Tokens{Subject: claims("alice",
 			userIssuer, map[string]any{"act": map[string]any{"sub": "agent"}}), Actor: agent},
-			[]string{"agent@" + agentIssuer, "agent@"}, false},
-		{"may_act names the actor", &Tokens{Subject: claims("alice", userIssuer,
-			map[string]any{"may_act": map[string]any{"sub": "agent"}}), Actor: agent},
-			[]string{"agent@" + agentIssuer}, true},
+			[]string{"agent@" + agentIssuer, "agent@" + userIssuer}, false},
+		{"may_act without iss names the subject's issuer", &Tokens{Subject: claims("alice", userIssuer,
+			map[string]any{"may_act": map[string]any{"sub": "agent"}}),
+			Actor: claims("agent", userIssuer, nil)}, []string{"agent@" + userIssuer}, true},
+		{"may_act without iss does not name another issuer's actor", &Tokens{Subject: claims("alice",
+			userIssuer, map[string]any{"may_act": map[string]any{"sub": "agent"}}), Actor: agent},
+			[]string{"agent@" + agentIssuer}, false},
 		{"may_act names the actor and issuer", &Tokens{Subject: claims("alice", userIssuer,
 			map[string]any{"may_act": map[string]any{"sub": "agent", "iss": agentIssuer}}),
 			Actor: agent}, []string{"agent@" + agentIssuer}, true},
@@ -181,7 +184,7 @@ func TestDelegateVerifiedTokens(t *testing.T) {
 		t.Fatalf("Delegate: %v", err)
 	}
 	got := strings.Join(chain(delegation.Act), ",")
-	if want := "agent@" + verifyIssuer + ",bot@"; got != want || !delegation.MayAct {
+	if want := "agent@" + verifyIssuer + ",bot@https://issuer.example.com"; got != want || !delegation.MayAct {
 		t.Fatalf("act chain = %s mayAct = %v, want %s and true", got, delegation.MayAct, want)
 	}
 }

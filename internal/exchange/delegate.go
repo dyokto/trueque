@@ -14,10 +14,10 @@ const ActorsMax = 8
 // deepest. Only "sub", "iss" and a nested "act" are carried. RFC 8693 §4.1
 // says non-identity claims such as "exp" are not meaningful inside "act".
 type Act struct {
-	Subject string
+	Subject string `json:"sub"`
 	// Issuer is empty when the act claim did not name one.
-	Issuer string
-	Act    *Act
+	Issuer string `json:"iss,omitempty"`
+	Act    *Act   `json:"act,omitempty"`
 }
 
 // Delegation is the "act" claim the issued token will carry.
@@ -93,7 +93,18 @@ func priorAct(subject *jwt.Claims) (*Act, error) {
 	if !ok {
 		return nil, nil
 	}
-	return parseAct(value, 1)
+	act, err := parseAct(value, 1)
+	if err != nil {
+		return nil, err
+	}
+	// An actor without "iss" is a name of the subject token's issuer. In
+	// the issued token it would read as one of ours, so it is spelled out.
+	for current := act; current != nil; current = current.Act {
+		if current.Issuer == "" {
+			current.Issuer = subject.Issuer
+		}
+	}
+	return act, nil
 }
 
 func parseAct(value any, depth int) (*Act, error) {
@@ -132,7 +143,9 @@ func parseAct(value any, depth int) (*Act, error) {
 // with the actor token. It reports false when there is no may_act. When
 // there is one, "sub" is required and "iss" is compared when present; any
 // other member is a condition this server cannot check, so the request is
-// refused rather than the condition ignored.
+// refused rather than the condition ignored. A "sub" without "iss" is a
+// name of the subject token's issuer: a match from another issuer is not
+// refused, but it does not count as named, so a rule has to list the actor.
 func checkMayAct(subject, actor *jwt.Claims) (bool, error) {
 	value, ok := subject.Set["may_act"]
 	if !ok {
@@ -162,6 +175,9 @@ func checkMayAct(subject, actor *jwt.Claims) (bool, error) {
 		if allowedIssuer != actor.Issuer {
 			return false, invalidRequest("subject_token may_act claim does not name the actor")
 		}
+	}
+	if _, ok := object["iss"]; !ok {
+		return actor.Issuer == subject.Issuer, nil
 	}
 	return true, nil
 }
