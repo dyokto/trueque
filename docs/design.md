@@ -7,7 +7,7 @@ flowchart LR
     C[client] -->|POST /token| P[parse<br/>RFC 8693 §2.1]
     P --> A[authenticate client]
     A --> V[verify subject and actor tokens<br/>against configured issuers]
-    V --> D[decide<br/>local policy or AuthZEN PDP]
+    V --> D[decide<br/>local policy]
     D --> I[issue JWT<br/>aud, act, exp]
     P -. invalid_request / invalid_target .-> R[refuse]
     A -. invalid_client .-> R
@@ -50,5 +50,5 @@ Each step either returns a value the next step needs or refuses. No step has a d
 - `Parse` allocates 21 times per request (`go test ./internal/exchange -bench . -benchmem`, measured 2026-12-05 on the first commit).
 - `Verify` allocates 120 times per ES256 token (`go test ./internal/jwt -bench . -benchmem`, measured 2026-12-18), almost all of it decoding the header and claims into maps. A decoder that reads only the claims we check would remove most of it.
 - A whole request allocates 297 times (`go test ./internal/server -run '^$' -bench .`, measured 2026-12-26, including the test's own request and recorder). `net/http`, the claim maps and the log line make up most of it; the target of 0 was not reached and only the parser and verifier above are worth pursuing.
-- Ask an AuthZEN 1.0 PDP instead of the local rules.
+- Ask an AuthZEN 1.0 PDP after the local rules allow an exchange.
 - The ID-JAG grant in [dyokto/omega](https://github.com/dyokto/omega) is the starting point for phase 2; it assumes SPIFFE clients in its own trust domain, which trueque does not.
