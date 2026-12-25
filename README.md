@@ -84,6 +84,11 @@ When rules accept subjects from more than one issuer, each of those issuers need
 
 To let an issued token be exchanged again for the next hop, list this server's own `issuer` in `issuers` with an `audience` and no keys.
 
+Two issuers need more than their URL:
+
+- Kubernetes service account tokens: the API server does not serve its keys to anonymous clients by default. Save them with `kubectl get --raw /openid/v1/jwks` and use `jwks_file`. The file is read at start, so save it again and restart when the cluster's key changes.
+- SPIRE JWT-SVIDs: set `jwt_issuer` on the SPIRE server, because a token without `iss` is refused. Use the keys from the SPIRE OIDC Discovery Provider (`/keys`). A SPIFFE bundle is refused: its keys have `use: jwt-svid`, not `sig`.
+
 ## Build and test
 
 ```sh
