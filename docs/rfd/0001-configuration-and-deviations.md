@@ -22,16 +22,18 @@ Keep what v0.1.0 does, as 1.0:
 - `may_act` is checked and not copied to the issued token.
 - When rules accept subjects from several issuers, each has a `subject_prefix`, and none is the start of another.
 
-Open questions:
+Left for after 1.0:
 
-- Should an AuthZEN PDP replace `rules` or run after them? If it is added after 1.0, the format needs room for it.
-- Is refusing `cnf` right, or should 1.0 check DPoP (RFC 9449) and bind the issued token?
+- An AuthZEN PDP runs after `rules`, not instead of them. It is asked only about an exchange a rule already allows, and a denial, an error or no answer refuses the request. It will be an optional member, so a 1.0 configuration keeps working.
+- Checking DPoP (RFC 9449) and binding the issued token. Until then `cnf` stays refused.
 
 ## Alternatives
 
 - YAML. It needs a dependency, and its implicit types are a bad fit for a policy file.
 - Rego or Cedar for the rules. More than an allow list needs, and AuthZEN covers whoever already runs a policy engine.
 - Remembering `jti`. It needs state shared between replicas, and trueque has no database.
+- A PDP instead of `rules`. A mistake in the PDP's policy could then allow any exchange.
+- DPoP in 1.0. Accepting tokens that were refused breaks no client, so it can come in a minor release.
 - A claim that names the original issuer instead of `subject_prefix`. Resource servers would have to know to read it, and one that does not would confuse two subjects without noticing.
 
 ## Security
