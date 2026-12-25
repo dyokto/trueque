@@ -4,7 +4,7 @@
 
 An OAuth 2.0 Token Exchange server ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) in one Go binary. It takes a token from an issuer you trust, decides whether the caller may exchange it, and issues a token for the next hop with the audience narrowed and the delegation chain recorded in `act`. Apache-2.0.
 
-> **Status: alpha.** Phase 1 below works with a local policy file. There is no release yet, and the configuration format can change.
+> **Status: alpha.** Phase 1 below works with a local policy file. The configuration format can change.
 
 ## Why
 
@@ -101,6 +101,22 @@ make lint    # gofmt, go vet, golangci-lint
 - A subject or actor token with `cnf` and a subject token with `authorization_details` are refused: the issued token could not keep the limit.
 - A subject token's `may_act` is checked but not copied to the issued token.
 - A JWK Set member that is malformed or out of range (an RSA key under 2048 bits or with an even exponent, an EC point off its curve, a key whose `alg` does not fit its type) is skipped like a key of an unknown type. RFC 7517 §5 only says to ignore unknown key types. A set with private or symmetric key material, or a member of the wrong JSON type, is refused.
+
+## Verify a release
+
+Each release has archives for Linux and macOS (amd64, arm64), an SBOM per archive, and a checksum file signed with cosign.
+
+```sh
+tag=v0.1.0
+gh release download "$tag" -R dyokto/trueque
+cosign verify-blob \
+  --bundle "trueque-${tag#v}-checksums.txt.sigstore.json" \
+  --certificate-identity "https://github.com/dyokto/trueque/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  "trueque-${tag#v}-checksums.txt"
+shasum -a 256 -c "trueque-${tag#v}-checksums.txt"
+gh attestation verify "trueque-${tag#v}-linux-amd64.tar.gz" -R dyokto/trueque
+```
 
 ## Security
 
