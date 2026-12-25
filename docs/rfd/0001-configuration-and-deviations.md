@@ -3,7 +3,7 @@
 - State: discussion
 - Author: @kanywst
 - Repository: dyokto/trueque
-- Discussion: link to the pull request
+- Discussion: <https://github.com/dyokto/trueque/pull/13>
 
 ## Problem
 
