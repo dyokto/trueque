@@ -109,6 +109,8 @@ func TestLoadRefusals(t *testing.T) {
 		"rule for unknown issuer":   testkit.With(base, "rules", []any{rule("https://x.example.com")}),
 		"rule for unknown actor":    testkit.With(base, "rules", []any{rule("https://idp.example.com", "actors", []any{map[string]any{"issuer": "x", "subject": "y"}})}),
 		"two issuers can share sub": testkit.With(base, "rules", []any{rule("https://idp.example.com"), rule("https://mesh.example.com")}),
+		"one prefix continues another": testkit.With(base, "issuers", issuers(testkit.With(idp, "subject_prefix", "a:b:"),
+			testkit.With(mesh, "subject_prefix", "a:")), "rules", []any{rule("https://idp.example.com"), rule("https://mesh.example.com")}),
 		"one prefix starts another": testkit.With(base, "issuers", issuers(testkit.With(idp, "subject_prefix", "a:"),
 			testkit.With(mesh, "subject_prefix", "a:b:")), "rules", []any{rule("https://idp.example.com"), rule("https://mesh.example.com")}),
 	}

@@ -262,6 +262,7 @@ func TestRefusals(t *testing.T) {
 			r.Header.Add("Authorization", "Basic eDp4")
 		}, codeInvalidClient},
 		{"secret in the body", f.form(t, "client_id", "gate way", "client_secret", secret), none, codeInvalidClient},
+		{"secret in the body beside Basic", f.form(t, "client_secret", secret), gateway, codeInvalidClient},
 		{"other client_id", f.form(t, "client_id", "agent"), gateway, exchange.CodeInvalidRequest},
 		{"two methods", assert(), gateway, exchange.CodeInvalidRequest},
 		{"assertion for another server", assert("aud", api), none, codeInvalidClient},
