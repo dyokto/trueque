@@ -79,4 +79,4 @@ READMEs and docs state what the thing does, what it does not do, and its status.
 
 ## trueque
 
-An RFC 8693 token exchange server. The request parser in `internal/exchange` is the first trust boundary: every new parameter gets a bound, a refusal test and a seed in `FuzzParse`. Token verification in `internal/jwt` is the second: every new check gets a refusal case in `TestVerifyRefusals` and, if it reads new input, a seed in `FuzzVerify`. `make test`, `make fuzz` and `make lint` must pass before a push.
+An RFC 8693 token exchange server. The request parser in `internal/exchange` is the first trust boundary: every new parameter gets a bound, a refusal test and a seed in `FuzzParse`. Token verification in `internal/jwt` is the second: every new check gets a refusal case in `TestVerifyRefusals` and, if it reads new input, a seed in `FuzzVerify`. The decision is in `internal/policy`: every new rule member gets a refusal case in `TestDecide`, and a configuration mistake it allows gets one in `TestLoadRefusals`. `make test`, `make fuzz` and `make lint` must pass before a push.
