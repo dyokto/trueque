@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"math/big"
+	"slices"
 )
 
 // Supported reports whether algorithm is a JWS "alg" this package verifies:
@@ -16,12 +17,13 @@ import (
 // accepted: a token exchange server shares no secret with the issuers it
 // trusts.
 func Supported(algorithm string) bool {
-	switch algorithm {
-	case "RS256", "RS384", "RS512", "PS256", "PS384", "PS512",
-		"ES256", "ES384", "ES512", "EdDSA", "Ed25519":
-		return true
-	}
-	return false
+	return slices.Contains(Algorithms(), algorithm)
+}
+
+// Algorithms lists every algorithm Supported accepts.
+func Algorithms() []string {
+	return []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512",
+		"ES256", "ES384", "ES512", "EdDSA", "Ed25519"}
 }
 
 // algorithmFitsKey reports whether a key of this type and size can verify
