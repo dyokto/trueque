@@ -1,6 +1,6 @@
 # RFD 0001: Configuration format and deviations from RFC 8693
 
-- State: draft
+- State: discussion
 - Author: @kanywst
 - Repository: dyokto/trueque
 - Discussion: link to the pull request
