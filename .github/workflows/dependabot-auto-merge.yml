@@ -84,4 +84,9 @@ jobs:
           sleep 30
           check_runs
 
+          state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus)
+          case "$state" in
+            BEHIND) skip "PR #$pr is behind the base branch, so it waits for Dependabot to rebase it" ;;
+            BLOCKED) skip "the branch rules hold PR #$pr back, for example until a person approves it" ;;
+          esac
           gh pr merge "$pr" --squash --match-head-commit "$HEAD_SHA"
