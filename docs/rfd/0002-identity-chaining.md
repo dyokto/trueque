@@ -3,7 +3,7 @@
 - State: draft
 - Author: @kanywst
 - Repository: dyokto/trueque
-- Discussion: <https://github.com/dyokto/trueque/issues/15>
+- Discussion: <https://github.com/dyokto/trueque/pull/22>
 
 ## Problem
 
