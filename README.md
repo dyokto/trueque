@@ -22,7 +22,8 @@ Phase 1 is implemented except the AuthZEN PDP. Phases 2 and 3 are not started.
 | Phase | Scope | Specs |
 | --- | --- | --- |
 | 1 | Impersonation and delegation. Subject and actor tokens as JWTs from configured issuers (OIDC ID tokens, access tokens, JWT-SVIDs, Kubernetes service account tokens). `may_act`, nested `act`, audience from `resource` / `audience`. Signed JWT out, metadata and JWKS published | RFC 8693, RFC 8707, RFC 7519, RFC 8414 |
-| 2 | JWT bearer grant, ID-JAG, identity chaining across trust domains | RFC 7523, [draft-ietf-oauth-identity-assertion-authz-grant-06](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06), [draft-ietf-oauth-identity-chaining-17](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-chaining-17) |
+| 2a | Identity chaining across trust domains: issue a JWT authorization grant for another domain's authorization server, and accept one from it with the JWT bearer grant. Not before 1.0, and only if a deployment needs it ([#15](https://github.com/dyokto/trueque/issues/15)) | [RFC 10092](https://www.rfc-editor.org/rfc/rfc10092), RFC 7523 |
+| 2b | ID-JAG issuance, if a deployment needs it that its identity provider or Dex cannot cover | [draft-ietf-oauth-identity-assertion-authz-grant-06](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06) |
 | 3 | Transaction Token issuance | [draft-ietf-oauth-transaction-tokens-11](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11) |
 
 Which exchanges are allowed is decided by the rules in the configuration file. Asking an [OpenID AuthZEN 1.0](https://openid.net/specs/authorization-api-1_0.html) PDP instead is planned. Anything that cannot be parsed, verified or decided is refused.
