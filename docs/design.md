@@ -1,5 +1,14 @@
 # Design
 
+## Why a separate server
+
+Services and AI agents that call other services need a token for the next hop, not the one they were given. RFC 8693 is the standard way to get it, but there is no general-purpose open-source token exchange server in Go or Rust to run in front of an existing identity provider:
+
+- Ory Hydra ships token exchange only in its commercial editions; [ory/hydra#1218](https://github.com/ory/hydra/issues/1218) has been open since 2018.
+- Delegation in Keycloak and Zitadel is still an open request ([keycloak/keycloak#12076](https://github.com/keycloak/keycloak/issues/12076), [zitadel/zitadel#7900](https://github.com/zitadel/zitadel/issues/7900)).
+- agentgateway's open-source build is a token exchange client and expects a standards-compliant STS to exist ([docs](https://agentgateway.dev/docs/standalone/latest/documentation/configuration/security/backend-authn/token-exchange/)).
+- The Go servers that do implement RFC 8693 delegation, [highflame-ai/zeroid](https://github.com/highflame-ai/zeroid) and [zalando-incubator/agentic-identity-broker](https://github.com/zalando-incubator/agentic-identity-broker), are agent identity platforms: agents and services are registered in their own PostgreSQL database before a token can be exchanged. trueque has no database.
+
 ## Request path
 
 ```mermaid
