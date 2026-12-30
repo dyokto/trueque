@@ -18,7 +18,7 @@ Phase 1 is implemented except the AuthZEN PDP. Phases 2 and 3 are not started.
 | 2b | ID-JAG issuance, if a deployment needs it that its identity provider or Dex cannot cover | [draft-ietf-oauth-identity-assertion-authz-grant-06](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06) |
 | 3 | Transaction Token issuance | [draft-ietf-oauth-transaction-tokens-11](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-transaction-tokens-11) |
 
-Which exchanges are allowed is decided by the rules in the configuration file. Asking an [OpenID AuthZEN 1.0](https://openid.net/specs/authorization-api-1_0.html) PDP instead is planned. Anything that cannot be parsed, verified or decided is refused.
+Which exchanges are allowed is decided by the rules in the configuration file. Asking an [OpenID AuthZEN 1.0](https://openid.net/specs/authorization-api-1_0.html) PDP about what the rules allow is planned. Anything that cannot be parsed, verified or decided is refused.
 
 ## What it does not do
 
